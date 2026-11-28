@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- SQLCipher databases and Keystore-backed preferences must never be restored separately. -->
+    <!-- Financial JSON data is exported and restored only through the app. -->
     <exclude domain="root" path="." />
     <exclude domain="file" path="." />
     <exclude domain="database" path="." />
