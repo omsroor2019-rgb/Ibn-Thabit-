@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Use the app's password-protected .bthbackup export instead. -->
+        <!-- The app's JSON export is user-controlled and should not be duplicated silently. -->
         <exclude domain="root" path="." />
         <exclude domain="file" path="." />
         <exclude domain="database" path="." />
@@ -9,7 +9,7 @@
         <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <!-- Do not transfer SQLCipher files without their device Keystore keys. -->
+        <!-- Keep financial records out of automatic device-to-device restore. -->
         <exclude domain="root" path="." />
         <exclude domain="file" path="." />
         <exclude domain="database" path="." />
