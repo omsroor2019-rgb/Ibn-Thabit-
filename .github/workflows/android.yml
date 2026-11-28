@@ -73,13 +73,12 @@ jobs:
           set -euo pipefail
           bash tool/prepare_android.sh
 
-      # 6. التحقق من قاعدة البيانات والقيود المالية
-      - name: Verify SQLite schema
+      # 6. التحقق من تخزين JSON والقيود المالية وإعداد Android
+      - name: Verify JSON storage and Android setup
         shell: bash
         run: |
           set -euo pipefail
-          python3 tool/verify_schema.py
-          python3 tool/verify_recovery.py
+          python3 tool/verify_json_store.py
           python3 tool/verify_android_setup.py
           bash -n tool/prepare_android.sh
 
