@@ -8,17 +8,17 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../data/app_database.dart';
+import '../data/json_store.dart';
 import '../services/backup_service.dart';
 import '../services/security_service.dart';
 
-const Color brandGreen = Color(0xFF176B45);
-const Color brandGreenDark = Color(0xFF0E5234);
-const Color brandGreenSoft = Color(0xFFE8F3EC);
-const Color dangerRed = Color(0xFFCE3535);
-const Color accentYellow = Color(0xFFFFC845);
-const Color accentYellowSoft = Color(0xFFFFF5D8);
-const Color appInk = Color(0xFF17251D);
+const Color brandGreen = Color(0xFF34765C);
+const Color brandGreenDark = Color(0xFF285B45);
+const Color brandGreenSoft = Color(0xFFEAF3ED);
+const Color dangerRed = Color(0xFFC45F59);
+const Color accentYellow = Color(0xFFE5B85F);
+const Color accentYellowSoft = Color(0xFFFAF2DF);
+const Color appInk = Color(0xFF24332B);
 
 class ThemeController extends ChangeNotifier {
   ThemeMode mode = ThemeMode.system;
@@ -152,13 +152,13 @@ class _BinThabitAppState extends State<BinThabitApp> {
 
   ThemeData _theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final surface = dark ? const Color(0xFF17231C) : Colors.white;
-    final canvas = dark ? const Color(0xFF0E1711) : const Color(0xFFF5F8F5);
+    final surface = dark ? const Color(0xFF1B2922) : const Color(0xFFFFFFFF);
+    final canvas = dark ? const Color(0xFF111B16) : const Color(0xFFF5F8F5);
     final scheme = ColorScheme.fromSeed(
       seedColor: brandGreen,
       brightness: brightness,
-      primary: dark ? const Color(0xFF74D09A) : brandGreen,
-      onPrimary: dark ? const Color(0xFF062414) : Colors.white,
+      primary: dark ? const Color(0xFF8AC5A0) : brandGreen,
+      onPrimary: dark ? const Color(0xFF10251A) : Colors.white,
       secondary: accentYellow,
       onSecondary: const Color(0xFF352600),
       error: dangerRed,
@@ -199,7 +199,7 @@ class _BinThabitAppState extends State<BinThabitApp> {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: dark ? const Color(0xFF1D2B23) : const Color(0xFFFAFCFA),
+        fillColor: dark ? const Color(0xFF223229) : const Color(0xFFFBFCFB),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         hintStyle: TextStyle(color: scheme.onSurfaceVariant.withValues(alpha: .75)),
         labelStyle: TextStyle(color: scheme.onSurfaceVariant),
@@ -255,7 +255,7 @@ class _BinThabitAppState extends State<BinThabitApp> {
         height: 72,
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: dark ? const Color(0xFF355E43) : brandGreenSoft,
+        indicatorColor: dark ? const Color(0xFF315440) : brandGreenSoft,
         labelTextStyle: WidgetStatePropertyAll(
           TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
         ),
@@ -382,294 +382,83 @@ class _AppGateState extends State<AppGate> {
       widget.lockController.markSessionActive();
       setState(() => _unlocked = true);
     });
-    return DatabaseStartupGate(
+    return JsonStorageGate(
       themeController: widget.themeController,
       lockController: widget.lockController,
     );
   }
 }
 
-/// Opens and validates the encrypted database before the user enters the app.
-/// A missing key is handled explicitly rather than being discovered only when
-/// the user tries to add the first customer or supplier.
-class DatabaseStartupGate extends StatefulWidget {
-  const DatabaseStartupGate({
-    super.key,
-    required this.themeController,
-    required this.lockController,
-  });
-
+/// Initializes the local JSON document before exposing account screens.
+class JsonStorageGate extends StatefulWidget {
+  const JsonStorageGate({super.key, required this.themeController, required this.lockController});
   final ThemeController themeController;
   final AppLockController lockController;
 
   @override
-  State<DatabaseStartupGate> createState() => _DatabaseStartupGateState();
+  State<JsonStorageGate> createState() => _JsonStorageGateState();
 }
 
-class _DatabaseStartupGateState extends State<DatabaseStartupGate> {
-  bool _checking = true;
-  bool _ready = false;
-  DatabaseKeyMissingException? _missingKey;
+class _JsonStorageGateState extends State<JsonStorageGate> {
+  bool _loading = true;
   Object? _error;
 
   @override
   void initState() {
     super.initState();
-    _initializeDatabase();
+    _initialize();
   }
 
-  Future<void> _initializeDatabase() async {
-    if (mounted) {
-      setState(() {
-        _checking = true;
-        _ready = false;
-        _missingKey = null;
-        _error = null;
-      });
-    }
+  Future<void> _initialize() async {
+    if (mounted) setState(() { _loading = true; _error = null; });
     try {
-      await AppDatabase.instance.database;
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _ready = true;
-      });
-    } on DatabaseKeyMissingException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _missingKey = error;
-      });
+      await JsonStore.instance.initialize();
+      if (mounted) setState(() => _loading = false);
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _error = error;
-      });
+      if (mounted) setState(() { _loading = false; _error = error; });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_ready) {
-      return MainShell(
-        themeController: widget.themeController,
-        lockController: widget.lockController,
-      );
-    }
-    if (_checking) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (_missingKey != null) {
-      return DatabaseRecoveryPage(onRecovered: _initializeDatabase);
+    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_error == null) {
+      return MainShell(themeController: widget.themeController, lockController: widget.lockController);
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('فحص قاعدة البيانات')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.storage_rounded, size: 54, color: dangerRed),
-                  const SizedBox(height: 16),
-                  Text(
-                    'تعذر فتح قاعدة البيانات',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _error?.toString() ?? 'حدث خطأ غير معروف أثناء فتح قاعدة البيانات.',
-                    textAlign: TextAlign.center,
-                    textDirection: ui.TextDirection.ltr,
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _initializeDatabase,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('إعادة المحاولة'),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => Clipboard.setData(
-                      ClipboardData(text: _error?.toString() ?? 'DATABASE_OPEN_FAILED'),
-                    ),
-                    icon: const Icon(Icons.copy_rounded),
-                    label: const Text('نسخ تفاصيل الخطأ'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class DatabaseRecoveryPage extends StatefulWidget {
-  const DatabaseRecoveryPage({super.key, required this.onRecovered});
-  final Future<void> Function() onRecovered;
-
-  @override
-  State<DatabaseRecoveryPage> createState() => _DatabaseRecoveryPageState();
-}
-
-class _DatabaseRecoveryPageState extends State<DatabaseRecoveryPage> {
-  final TextEditingController _backupPassword = TextEditingController();
-  bool _busy = false;
-  String? _message;
-
-  @override
-  void dispose() {
-    _backupPassword.dispose();
-    super.dispose();
-  }
-
-  Future<void> _restoreBackup() async {
-    if (_backupPassword.text.length < 12 || _backupPassword.text.length > 128) {
-      setState(() => _message = 'أدخل كلمة مرور النسخة الاحتياطية (12 إلى 128 حرفًا).');
-      return;
-    }
-    setState(() { _busy = true; _message = null; });
-    try {
-      final restored = await BackupService.instance.restoreFromPicker(_backupPassword.text);
-      if (!restored) return;
-      await widget.onRecovered();
-    } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _startFresh() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.warning_amber_rounded, color: accentYellow),
-        title: const Text('بدء دفتر جديد؟'),
-        content: const Text(
-          'سيحفظ التطبيق ملف قاعدة البيانات القديم كما هو في أرشيف منفصل، '
-          'ثم ينشئ دفترًا جديدًا فارغًا بمفتاح تشفير جديد. لن تُحذف النسخة القديمة، '
-          'لكن لا يمكن فتحها دون مفتاحها الأصلي. تابع فقط إذا لم تكن تحتاج إلى '
-          'بيانات مالية سابقة، أو إذا كنت تحتفظ بنسخة احتياطية خارجية.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('أرشفة القديم وبدء جديد'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    setState(() { _busy = true; _message = null; });
-    try {
-      await AppDatabase.instance.startFreshDatabaseAfterMissingKey();
-      await widget.onRecovered();
-    } catch (error) {
-      if (mounted) setState(() => _message = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(22),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Center(child: BrandMark(size: 82)),
-                  const SizedBox(height: 20),
-                  Text(
-                    'نحتاج إلى استعادة قاعدة البيانات',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'ملف قاعدة البيانات موجود، لكن مفتاح التشفير المحفوظ لم يعد متاحًا. '
-                    'لن ننشئ مفتاحًا بديلًا لفتح الملف القديم حتى لا نخاطر ببياناتك.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: _backupPassword,
-                    obscureText: true,
-                    enableSuggestions: false,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'كلمة مرور النسخة الاحتياطية',
-                      hintText: '12 حرفًا على الأقل',
-                      prefixIcon: Icon(Icons.key_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _restoreBackup,
-                    icon: const Icon(Icons.restore_rounded),
-                    label: const Text('اختيار واستعادة نسخة مشفرة'),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'إذا لم تسجل حسابات أو حركات مالية وتريد البدء من الصفر، '
-                    'يمكن حفظ الملف القديم في الأرشيف وإنشاء قاعدة جديدة.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _startFresh,
-                    icon: const Icon(Icons.add_to_drive_rounded),
-                    label: const Text('بدء دفتر جديد مع حفظ الملف القديم'),
-                  ),
-                  if (_busy) ...[
-                    const SizedBox(height: 16),
-                    const Center(child: CircularProgressIndicator()),
-                  ],
-                  if (_message != null) ...[
-                    const SizedBox(height: 12),
-                    SelectableText(
-                      _message!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: dangerRed),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _busy ? null : widget.onRecovered,
-                    child: const Text('إعادة فحص قاعدة البيانات'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+      appBar: AppBar(title: const Text('تعذر فتح ملف البيانات')),
+      body: SafeArea(child: Center(child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.folder_off_outlined, size: 54, color: dangerRed),
+            const SizedBox(height: 16),
+            Text('لم نتمكن من قراءة بيانات التطبيق', textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Text('لم نحذف الملف أو نستبدله حفاظًا على بياناتك. التفاصيل:', textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            SelectableText(_error.toString(), textAlign: TextAlign.center),
+            const SizedBox(height: 18),
+            SizedBox(width: double.infinity, child: FilledButton.icon(
+              onPressed: _initialize, icon: const Icon(Icons.refresh_rounded), label: const Text('إعادة المحاولة'))),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: () async {
+                try {
+                  final restored = await BackupService.instance.restoreFromPicker();
+                  if (restored && mounted) await _initialize();
+                } catch (error) {
+                  if (mounted) setState(() => _error = error);
+                }
+              }, icon: const Icon(Icons.settings_backup_restore_rounded), label: const Text('استعادة نسخة JSON'))),
+            const SizedBox(height: 8),
+            const Text('ملف البيانات الحالي لن يُحذف بصمت؛ ستُحفظ نسخة منه عند الاستعادة.', textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey)),
+          ],
+        )),
+      ))),
     );
   }
 }
@@ -702,14 +491,13 @@ class _SetupPinPageState extends State<SetupPinPage> {
       await prefs.setString('store_phone', prefs.getString('store_phone') ?? '772206813');
       await prefs.setString('store_address', prefs.getString('store_address') ?? 'ريدة المعارة - حضرموت - اليمن');
       await prefs.setString('store_activity', prefs.getString('store_activity') ?? 'للبلاط والسيراميك والديكورات ومنظومات الطاقة الشمسية والأدوات الصحية');
-      // Initialize the encrypted database and create a first local recovery point.
+      // Initialize the JSON ledger and create the first local backup.
       try {
-        await AppDatabase.instance.database;
-        await BackupService.instance.createScheduledLocalBackup();
+        await JsonStore.instance.initialize();
+        await BackupService.instance.createLocalBackup();
       } catch (error, stackTrace) {
-        // The database startup gate immediately after PIN setup will present
-        // the recovery action or a retry screen; never silently mark it ready.
-        debugPrint('Initial database setup deferred: $error');
+        // The JSON startup gate immediately after PIN setup will present a retry screen.
+        debugPrint('Initial JSON storage setup deferred: $error');
         debugPrintStack(stackTrace: stackTrace);
       }
       widget.onDone();
@@ -916,7 +704,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Future<Map<String, dynamic>> _load() async {
-    final db = AppDatabase.instance;
+    final db = JsonStore.instance;
     final customers = await db.getDashboardTotals('customer');
     final suppliers = await db.getDashboardTotals('supplier');
     final recent = await db.getRecentTransactions();
@@ -1183,7 +971,7 @@ class _ContactsPageState extends State<ContactsPage> {
   void initState() { super.initState(); _load(); }
   @override
   void dispose() { _search.dispose(); super.dispose(); }
-  void _load() => _future = AppDatabase.instance.getParties(widget.kind, search: _search.text);
+  void _load() => _future = JsonStore.instance.getParties(widget.kind, search: _search.text);
   @override
   Widget build(BuildContext context) {
     final title = widget.kind == 'customer' ? 'العملاء' : 'الموردون';
@@ -1290,7 +1078,7 @@ class _ArchivedPartiesPageState extends State<ArchivedPartiesPage> {
   Future<List<Map<String, Object?>>>? _future;
   @override
   void initState() { super.initState(); _load(); }
-  void _load() => _future = AppDatabase.instance.getArchivedParties(widget.kind);
+  void _load() => _future = JsonStore.instance.getArchivedParties(widget.kind);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -1367,7 +1155,7 @@ class _AddPartyPageState extends State<AddPartyPage> {
     });
 
     try {
-      await AppDatabase.instance.createParty(
+      await JsonStore.instance.createParty(
         kind: widget.kind,
         name: _name.text,
         phone: _phone.text,
@@ -1575,7 +1363,7 @@ class _EditPartyPageState extends State<EditPartyPage> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      await AppDatabase.instance.updateParty(
+      await JsonStore.instance.updateParty(
         id: widget.party['id'] as int,
         name: _name.text,
         phone: _phone.text,
@@ -1628,13 +1416,13 @@ class _ContactDetailPageState extends State<ContactDetailPage> {
     if (!mounted) return;
     setState(() { _loading = true; _loadError = null; });
     try {
-      final loadedParty = await AppDatabase.instance.getParty(widget.partyId);
+      final loadedParty = await JsonStore.instance.getParty(widget.partyId);
       if (loadedParty == null) {
         if (mounted) setState(() { party = null; rows = []; _loading = false; });
         return;
       }
-      final loadedBalances = await AppDatabase.instance.getBalances(widget.partyId);
-      final loadedTransactions = await AppDatabase.instance.getPartyTransactions(widget.partyId);
+      final loadedBalances = await JsonStore.instance.getBalances(widget.partyId);
+      final loadedTransactions = await JsonStore.instance.getPartyTransactions(widget.partyId);
       if (mounted) setState(() {
         party = loadedParty; balances = loadedBalances; rows = loadedTransactions; _loading = false;
       });
@@ -1694,11 +1482,11 @@ class _ContactDetailPageState extends State<ContactDetailPage> {
 
   Future<void> _archive() async {
     final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('أرشفة الحساب؟'), content: const Text('سيُنقل الحساب إلى الأرشيف مع الاحتفاظ بكامل كشفه ورصيده. لن تُحذف أي عملية.'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إغلاق'))]));
-    if (yes == true) { await AppDatabase.instance.archiveParty(widget.partyId); if (mounted) Navigator.pop(context); }
+    if (yes == true) { await JsonStore.instance.archiveParty(widget.partyId); if (mounted) Navigator.pop(context); }
   }
 
   Future<void> _restoreArchived() async {
-    await AppDatabase.instance.restoreParty(widget.partyId);
+    await JsonStore.instance.restoreParty(widget.partyId);
     if (mounted) {
       showMessage(context, 'تمت إعادة فتح الحساب');
       await _load();
@@ -1776,7 +1564,7 @@ class _ContactDetailPageState extends State<ContactDetailPage> {
             );
             if (confirmed != true || !mounted) return;
             try {
-              await AppDatabase.instance.softDeleteTransaction(row['id'] as int);
+              await JsonStore.instance.softDeleteTransaction(row['id'] as int);
               if (mounted) await _load();
             } catch (e) {
               if (mounted) showMessage(context, userError(e));
@@ -1824,9 +1612,9 @@ class _AddPartyTransactionPageState extends State<AddPartyTransactionPage> {
     setState(() => _saving = true);
     try {
       if (widget.transaction == null) {
-        await AppDatabase.instance.addPartyTransaction(partyId: widget.partyId, type: widget.type, amountMinor: minor, currency: _currency, occurredAt: _date, note: _note.text);
+        await JsonStore.instance.addPartyTransaction(partyId: widget.partyId, type: widget.type, amountMinor: minor, currency: _currency, occurredAt: _date, note: _note.text);
       } else {
-        await AppDatabase.instance.updatePartyTransaction(
+        await JsonStore.instance.updatePartyTransaction(
           transactionId: widget.transaction!['id'] as int,
           partyId: widget.partyId,
           type: widget.type,
@@ -1894,12 +1682,12 @@ class _GeneralEntryPageState extends State<GeneralEntryPage> {
     setState(() => _saving = true);
     try {
       if (widget.transaction == null) {
-        await AppDatabase.instance.addGeneralTransaction(
+        await JsonStore.instance.addGeneralTransaction(
           type: _type, amountMinor: amount, currency: _currency,
           occurredAt: _date, note: _note.text,
         );
       } else {
-        await AppDatabase.instance.updateGeneralTransaction(
+        await JsonStore.instance.updateGeneralTransaction(
           transactionId: widget.transaction!['id'] as int,
           type: _type, amountMinor: amount, currency: _currency,
           occurredAt: _date, note: _note.text,
@@ -1985,7 +1773,7 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void dispose() { _search.dispose(); super.dispose(); }
 
-  void _load() => _future = AppDatabase.instance.getAllTransactions(
+  void _load() => _future = JsonStore.instance.getAllTransactions(
     search: _search.text,
     currency: _currency == 'ALL' ? null : _currency,
     fromInclusive: _from,
@@ -2024,7 +1812,7 @@ class _ReportsPageState extends State<ReportsPage> {
     );
     if (yes != true || !mounted) return;
     try {
-      await AppDatabase.instance.softDeleteTransaction(row['id'] as int);
+      await JsonStore.instance.softDeleteTransaction(row['id'] as int);
       if (mounted) await _reload();
     } catch (e) {
       if (mounted) showMessage(context, userError(e));
@@ -2168,88 +1956,34 @@ class SettingsPage extends StatelessWidget {
   final ThemeController themeController;
   final AppLockController lockController;
 
-  Future<String?> _passwordDialog(
-    BuildContext context, {
-    required String title,
-    bool confirmPassword = false,
-  }) async {
-    final passwordController = TextEditingController();
-    final confirmController = TextEditingController();
-    String? validationMessage;
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text(title),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(
-              controller: passwordController,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              textCapitalization: TextCapitalization.none,
-              maxLength: 128,
-              textInputAction: confirmPassword ? TextInputAction.next : TextInputAction.done,
-              decoration: const InputDecoration(labelText: 'كلمة المرور', helperText: 'من 12 إلى 128 حرفًا'),
-            ),
-            if (confirmPassword) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: confirmController,
-                obscureText: true,
-                enableSuggestions: false,
-                autocorrect: false,
-                textCapitalization: TextCapitalization.none,
-                maxLength: 128,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور'),
-              ),
-            ],
-            if (validationMessage != null) ...[
-              const SizedBox(height: 8),
-              Align(alignment: AlignmentDirectional.centerStart, child: Text(validationMessage!, style: const TextStyle(color: dangerRed))),
-            ],
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: () {
-                final password = passwordController.text;
-                if (password.length < 12 || password.length > 128) {
-                  setDialogState(() => validationMessage = 'استخدم عبارة مرور من 12 إلى 128 حرفًا');
-                  return;
-                }
-                if (confirmPassword && password != confirmController.text) {
-                  setDialogState(() => validationMessage = 'كلمتا المرور غير متطابقتين');
-                  return;
-                }
-                Navigator.pop(dialogContext, password);
-              },
-              child: const Text('متابعة'),
-            ),
-          ],
-        ),
-      ),
-    );
-    passwordController.dispose();
-    confirmController.dispose();
-    return result;
-  }
-
   Future<void> _shareBackup(BuildContext context) async {
-    final password = await _passwordDialog(context, title: 'تشفير النسخة الاحتياطية', confirmPassword: true);
-    if (password == null || !context.mounted) return;
-    try { await BackupService.instance.sharePortableBackup(password); }
-    catch (e) { if (context.mounted) showMessage(context, userError(e)); }
+    try {
+      await BackupService.instance.sharePortableBackup();
+      if (context.mounted) showMessage(context, 'تم تجهيز ملف JSON للمشاركة');
+    } catch (error) {
+      if (context.mounted) showMessage(context, userError(error));
+    }
   }
 
   Future<void> _restore(BuildContext context) async {
-    final password = await _passwordDialog(context, title: 'استعادة نسخة احتياطية');
-    if (password == null || !context.mounted) return;
-    final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('استعادة البيانات'), content: const Text('سيتم استبدال قاعدة البيانات الحالية بالنسخة المحددة.'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('استعادة'))]));
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('استعادة نسخة JSON'),
+        content: const Text('سيتم استبدال البيانات الحالية بمحتوى الملف المختار. تأكد من إنشاء نسخة احتياطية من بياناتك الحالية أولًا.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('اختيار ملف')),
+        ],
+      ),
+    );
     if (confirm != true || !context.mounted) return;
-    try { final restored = await BackupService.instance.restoreFromPicker(password); if (context.mounted && restored) showMessage(context, 'تمت الاستعادة بنجاح'); }
-    catch (e) { if (context.mounted) showMessage(context, userError(e)); }
+    try {
+      final restored = await BackupService.instance.restoreFromPicker();
+      if (context.mounted && restored) showMessage(context, 'تمت استعادة بيانات JSON بنجاح');
+    } catch (error) {
+      if (context.mounted) showMessage(context, userError(error));
+    }
   }
 
   @override
@@ -2266,17 +2000,17 @@ class SettingsPage extends StatelessWidget {
     _SettingsGroup(title: 'الحماية والنسخ', children: [
       _SettingsItem(icon: Icons.lock_outline, title: 'قفل التطبيق الآن', subtitle: 'تأمين جميع الشاشات فورًا', onTap: lockController.lockNow),
       _SettingsItem(icon: Icons.password_rounded, title: 'تغيير رمز PIN', subtitle: 'تحديث رمز الحماية', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChangePinPage()))),
-      _SettingsItem(icon: Icons.cloud_upload_outlined, title: 'نسخ احتياطي مشفر', subtitle: 'مشاركة عبر واتساب أو Drive', onTap: () => _shareBackup(context)),
-      _SettingsItem(icon: Icons.settings_backup_restore_outlined, title: 'استعادة نسخة', subtitle: 'استعادة بياناتك من ملف مشفر', onTap: () => _restore(context)),
-      _SettingsItem(icon: Icons.schedule, title: 'النسخ الأسبوعي', subtitle: 'نسخة محلية مشفرة كل 7 أيام', onTap: () async { try { await BackupService.instance.createScheduledLocalBackup(); if (context.mounted) showMessage(context, 'تم إنشاء نسخة محلية مشفرة الآن'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
-      _SettingsItem(icon: Icons.folder_open_outlined, title: 'استعادة آخر نسخة أسبوعية', subtitle: 'النسخة المشفرة المحفوظة تلقائيًا', onTap: () async { final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('استعادة نسخة محلية'), content: const Text('سيتم استبدال البيانات الحالية.'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('متابعة'))])); if (yes != true) return; try { await BackupService.instance.restoreLatestLocalBackup(); if (context.mounted) showMessage(context, 'تمت الاستعادة'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
+      _SettingsItem(icon: Icons.file_upload_outlined, title: 'تصدير نسخة JSON', subtitle: 'ملف قابل للنسخ والمشاركة — غير مشفر', onTap: () => _shareBackup(context)),
+      _SettingsItem(icon: Icons.settings_backup_restore_outlined, title: 'استيراد نسخة JSON', subtitle: 'استعادة البيانات من ملف JSON', onTap: () => _restore(context)),
+      _SettingsItem(icon: Icons.schedule, title: 'إنشاء نسخة محلية الآن', subtitle: 'حفظ نسخة JSON على الجهاز', onTap: () async { try { await BackupService.instance.createLocalBackup(); if (context.mounted) showMessage(context, 'تم إنشاء النسخة المحلية'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
+      _SettingsItem(icon: Icons.folder_open_outlined, title: 'استعادة آخر نسخة محلية', subtitle: 'استرجاع أحدث نسخة JSON محفوظة', onTap: () async { final yes = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('استعادة نسخة محلية'), content: const Text('سيتم استبدال البيانات الحالية بأحدث نسخة محلية.'), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('متابعة'))])); if (yes != true) return; try { await BackupService.instance.restoreLatestLocalBackup(); if (context.mounted) showMessage(context, 'تمت الاستعادة'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
     ]),
     const SizedBox(height: 12),
     _SettingsGroup(title: 'عن التطبيق', children: [
       _SettingsItem(icon: Icons.info_outline_rounded, title: 'حقوق التطبيق', subtitle: 'المهندس عبد العزيز عوض بن ثابت', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RightsPage()))),
     ]),
     const SizedBox(height: 18),
-    const Center(child: Text('بن ثابت • إصدار 1.0.2', style: TextStyle(color: Colors.grey, fontSize: 12))),
+    const Center(child: Text('بن ثابت • إصدار 1.0.5', style: TextStyle(color: Colors.grey, fontSize: 12))),
   ]));
 }
 
@@ -2534,39 +2268,20 @@ class ErrorTile extends StatelessWidget {
 void showMessage(BuildContext context, String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 String partySaveError(Object error) {
   final details = error.toString();
-  if (details.contains('DATABASE_OPEN_FAILED')) {
-    final compact = details.replaceAll('Bad state: ', '');
-    return 'تعذر فتح قاعدة البيانات المشفرة قبل الحفظ. تفاصيل الفحص: ${compact.length > 420 ? '${compact.substring(0, 420)}…' : compact}. لا تحذف بيانات التطبيق.';
-  }
-  if (details.contains('database is locked') || details.contains('database table is locked')) {
-    return 'قاعدة البيانات مشغولة الآن. انتظر قليلًا ثم حاول مرة أخرى.';
-  }
-  if (details.contains('UNIQUE constraint failed: parties.account_no')) {
-    return 'حدث تعارض في رقم الحساب. أعد المحاولة؛ سيُعاد احتساب الرقم تلقائيًا.';
-  }
-  if (details.contains('no such table: parties')) {
-    return 'جدول الحسابات غير موجود في قاعدة البيانات. لا تمسح بيانات التطبيق؛ أرسل تقرير الخطأ للدعم.';
-  }
-  if (details.contains('operation.lock') || details.contains('يتم تجهيز نسخة')) {
-    return 'هناك عملية نسخ احتياطي أو استعادة تعمل الآن. انتظر قليلًا ثم حاول.';
+  if (details.contains('المؤقت') || details.contains('.tmp')) {
+    return 'تعذر إتمام حفظ الملف. تأكد من وجود مساحة كافية ثم أعد المحاولة.';
   }
   final technicalDetails = details.length > 220 ? '${details.substring(0, 220)}…' : details;
-  return 'لم يتم حفظ الحساب. سبب الخطأ: $technicalDetails';
+  return 'لم يتم حفظ الحساب. السبب: $technicalDetails';
 }
 
 String userError(Object error) {
   final text = error.toString();
-  if (text.contains('no such table: app_meta')) return 'قاعدة بيانات إصدار سابق. حدّث التطبيق إلى النسخة الجديدة ثم افتحه مجددًا.';
-  if (text.contains('database is locked') || text.contains('database table is locked')) return 'قاعدة البيانات مشغولة الآن. انتظر قليلًا ثم حاول مرة أخرى.';
-  if (text.contains('UNIQUE constraint failed: parties.account_no')) return 'تعذر إنشاء رقم الحساب. أغلق التطبيق وافتحه مجددًا ثم أعد المحاولة.';
-  if (text.contains('المبلغ أكبر') || text.contains('payment exceeds outstanding balance')) return 'المبلغ أكبر من الرصيد المتبقي بهذه العملة';
-  if (text.contains('operation would make')) return 'لا يمكن تنفيذ العملية لأنها ستجعل رصيد الحساب سالبًا.';
-  if (text.contains('لا يمكن حذف هذا الدين')) return 'لا يمكن حذف الدين لارتباطه بمدفوعات؛ راجع الكشف أولًا.';
+  if (text.contains('المبلغ أكبر')) return 'المبلغ أكبر من الرصيد المتبقي بهذه العملة';
   if (text.contains('إجمالي السداد')) return 'لا يمكن أن يصبح رصيد الحساب سالبًا بعد التعديل.';
-  if (text.contains('نسخ أو استعادة') || text.contains('نسخة احتياطية قيد') || text.contains('تجهيز نسخة')) return 'هناك عملية نسخ أو استعادة تعمل الآن؛ حاول بعد لحظات.';
-  if (text.contains('جاري النسخ')) return 'النسخ الاحتياطي قيد التنفيذ؛ حاول بعد لحظات.';
+  if (text.contains('لا يمكن حذف هذا الدين')) return 'لا يمكن حذف الدين لارتباطه بمدفوعات؛ راجع الكشف أولًا.';
   if (text.contains('الحساب مؤرشف')) return 'هذا الحساب في الأرشيف؛ يمكنك تسجيل سداد الرصيد فقط.';
-  if (text.contains('نسخة') || text.contains('كلمة المرور')) return text.replaceFirst('FormatException: ', '').replaceFirst('Bad state: ', '');
+  if (text.contains('نسخة') || text.contains('JSON')) return text.replaceFirst('FormatException: ', '').replaceFirst('Bad state: ', '');
   if (text.contains('ArgumentError')) return text.replaceFirst('Invalid argument(s): ', '');
   return 'تعذر تنفيذ العملية. تحقق من البيانات وحاول مجددًا.';
 }
@@ -2602,7 +2317,7 @@ int? parseMoneyMinor(String input) {
   final fractionValue = BigInt.tryParse(fraction.isEmpty ? '00' : fraction);
   if (fractionValue == null) return null;
 
-  // SQLite INTEGER is a signed 64-bit value; reject overflow before conversion.
+  // JSON amounts are stored as integer minor units; reject signed 64-bit overflow.
   final maxMinor = BigInt.from(0x7fffffffffffffff);
   final result = whole * BigInt.from(100) + fractionValue;
   if (result > maxMinor) return null;
