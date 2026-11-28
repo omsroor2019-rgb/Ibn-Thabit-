@@ -22,13 +22,13 @@ permission = '    <uses-permission android:name="android.permission.USE_BIOMETRI
 if 'android.permission.USE_BIOMETRIC' not in text:
     text = text.replace('<application', permission + '    <application', 1)
 text = text.replace('android:label="bin_thabit"', 'android:label="بن ثابت"')
-# Disallow cleartext HTTP traffic; the app uses encrypted local storage and Android share intents.
+# Disallow cleartext HTTP traffic; the app uses local JSON storage and Android share intents.
 if 'android:usesCleartextTraffic=' not in text:
     text = text.replace('<application', '<application android:usesCleartextTraffic="false"', 1)
 else:
     import re
     text = re.sub(r'android:usesCleartextTraffic="[^"]*"', 'android:usesCleartextTraffic="false"', text, count=1)
-# Prevent Android from restoring SQLCipher files and Keystore-backed preferences separately.
+# Keep Android system backup disabled; users manage JSON backups explicitly inside the app.
 import re
 for attribute, value in {
     'android:allowBackup': 'false',
@@ -51,6 +51,12 @@ for source, target in [
 ]:
     target.write_text(source.read_text(encoding='utf-8'), encoding='utf-8')
 
+build = Path('android/app/build.gradle.kts')
+if build.exists():
+    source = build.read_text(encoding='utf-8')
+    source = source.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
+    build.write_text(source, encoding='utf-8')
+
 activity = Path('android/app/src/main/kotlin/com/binthabit/bin_thabit/MainActivity.kt')
 if activity.exists():
     activity.write_text('''package com.binthabit.bin_thabit
@@ -71,23 +77,5 @@ class MainActivity : FlutterFragmentActivity() {
 }
 ''', encoding='utf-8')
 
-build = Path('android/app/build.gradle.kts')
-if build.exists():
-    source = build.read_text(encoding='utf-8')
-    source = source.replace('minSdk = flutter.minSdkVersion', 'minSdk = 24')
-    if 'proguardFiles(' not in source:
-        import re
-        match = re.search(r'(?m)^(\s*)release\s*\{\s*$', source)
-        if not match:
-            raise SystemExit('Could not locate the release buildType block in build.gradle.kts')
-        indent = match.group(1) + '    '
-        insert_at = match.end()
-        rule = indent + 'proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")\n'
-        source = source[:insert_at] + '\n' + rule + source[insert_at:]
-    build.write_text(source, encoding='utf-8')
 PY
 
-cat > android/app/proguard-rules.pro <<'RULES'
--keep class net.sqlcipher.** { *; }
--dontwarn net.sqlcipher.**
-RULES
