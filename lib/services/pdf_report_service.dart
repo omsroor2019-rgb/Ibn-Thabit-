@@ -426,10 +426,19 @@ class PdfReportService {
     for (final row in rows) {
       final type = row['type'] as String?;
       final curr = row['currency'] as String?;
-      if (totals.containsKey(type) && (curr == 'SAR' || curr == 'YER')) {
-        totals[type]![curr] =
-            totals[type]![curr]! + ((row['amount_minor'] as num?)?.toInt() ?? 0);
+
+      // Ignore rows with an unknown operation type or currency.
+      if (type == null || curr == null || (curr != 'SAR' && curr != 'YER')) {
+        continue;
       }
+
+      final typeTotals = totals[type];
+      if (typeTotals == null) {
+        continue;
+      }
+
+      typeTotals[curr] =
+          (typeTotals[curr] ?? 0) + ((row['amount_minor'] as num?)?.toInt() ?? 0);
     }
     final types = <String, String>{
       'charge': 'ديون / مستحقات',
