@@ -63,6 +63,9 @@ with tempfile.TemporaryDirectory(prefix='bin-thabit-android-check-') as temp:
     assert app.attrib[ns + 'dataExtractionRules'] == '@xml/bin_thabit_data_extraction_rules'
     assert app.attrib[ns + 'usesCleartextTraffic'] == 'false'
     assert app.attrib[ns + 'label'] == 'بن ثابت'
+    permissions = {node.attrib.get(ns + 'name') for node in tree.getroot().findall('uses-permission')}
+    assert 'android.permission.USE_BIOMETRIC' in permissions
+    assert 'android.permission.INTERNET' in permissions, 'PDF Arabic font download requires INTERNET permission'
 
     for name in ('bin_thabit_backup_rules.xml', 'bin_thabit_data_extraction_rules.xml'):
         ET.parse(work / 'android/app/src/main/res/xml' / name)
@@ -72,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='bin-thabit-android-check-') as temp:
     assert not (work / 'android/app/proguard-rules.pro').exists(), 'SQLCipher-specific ProGuard rules should not be generated'
 
 print('PASS: Gradle repositories configured without changing Flutter SDK files')
-print('PASS: Android manifest label, cleartext and backup policies')
+print('PASS: Android manifest label, network, cleartext and backup policies')
 print('PASS: generated MainActivity retains FLAG_SECURE')
 print('PASS: Android minSdk 24 for authentication/biometric dependencies')
 print('PASS: no SQLCipher-specific ProGuard rules generated')
