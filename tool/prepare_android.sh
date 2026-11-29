@@ -18,9 +18,14 @@ python3 - <<'PY'
 from pathlib import Path
 manifest = Path('android/app/src/main/AndroidManifest.xml')
 text = manifest.read_text(encoding='utf-8')
-permission = '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n'
-if 'android.permission.USE_BIOMETRIC' not in text:
-    text = text.replace('<application', permission + '    <application', 1)
+permissions = [
+    '    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n',
+    '    <uses-permission android:name="android.permission.INTERNET" />\n',
+]
+for permission in permissions:
+    permission_name = permission.split('android:name="', 1)[1].split('\"', 1)[0]
+    if permission_name not in text:
+        text = text.replace('<application', permission + '    <application', 1)
 text = text.replace('android:label="bin_thabit"', 'android:label="بن ثابت"')
 # Disallow cleartext HTTP traffic; the app uses local JSON storage and Android share intents.
 if 'android:usesCleartextTraffic=' not in text:
