@@ -645,6 +645,12 @@ class _MainShellState extends State<MainShell> {
   int _index = 0;
   int _dashboardRevision = 0;
   int _reportsRevision = 0;
+  int _dataRevision = 0;
+
+  void _handleDataRestored() {
+    if (!mounted) return;
+    setState(() => _dataRevision++);
+  }
 
   void _go(int index) {
     if (index == _index) return;
@@ -658,11 +664,15 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardPage(key: ValueKey('dashboard-$_dashboardRevision'), onNavigate: _go),
-      const ContactsPage(kind: 'customer'),
-      const ContactsPage(kind: 'supplier'),
-      ReportsPage(key: ValueKey('reports-$_reportsRevision')),
-      SettingsPage(themeController: widget.themeController, lockController: widget.lockController),
+      DashboardPage(key: ValueKey('dashboard-$_dashboardRevision-$_dataRevision'), onNavigate: _go),
+      ContactsPage(key: ValueKey('customers-$_dataRevision'), kind: 'customer'),
+      ContactsPage(key: ValueKey('suppliers-$_dataRevision'), kind: 'supplier'),
+      ReportsPage(key: ValueKey('reports-$_reportsRevision-$_dataRevision')),
+      SettingsPage(
+        themeController: widget.themeController,
+        lockController: widget.lockController,
+        onDataRestored: _handleDataRestored,
+      ),
     ];
     return Directionality(textDirection: ui.TextDirection.rtl, child: Scaffold(
       body: IndexedStack(index: _index, children: pages),
@@ -1973,9 +1983,15 @@ class _ReportCount extends StatelessWidget {
 }
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, required this.themeController, required this.lockController});
+  const SettingsPage({
+    super.key,
+    required this.themeController,
+    required this.lockController,
+    required this.onDataRestored,
+  });
   final ThemeController themeController;
   final AppLockController lockController;
+  final VoidCallback onDataRestored;
 
   Future<void> _shareBackup(BuildContext context) async {
     try {
@@ -2001,7 +2017,10 @@ class SettingsPage extends StatelessWidget {
     if (confirm != true || !context.mounted) return;
     try {
       final restored = await BackupService.instance.restoreFromPicker();
-      if (context.mounted && restored) showMessage(context, 'تمت استعادة بيانات JSON بنجاح');
+      if (context.mounted && restored) {
+        onDataRestored();
+        showMessage(context, 'تمت استعادة بيانات JSON بنجاح');
+      }
     } catch (error) {
       if (context.mounted) showMessage(context, userError(error));
     }
@@ -2024,7 +2043,7 @@ class SettingsPage extends StatelessWidget {
       _SettingsItem(icon: Icons.file_upload_outlined, title: 'تصدير نسخة JSON', subtitle: 'ملف قابل للنسخ والمشاركة — غير مشفر', onTap: () => _shareBackup(context)),
       _SettingsItem(icon: Icons.settings_backup_restore_outlined, title: 'استيراد نسخة JSON', subtitle: 'استعادة البيانات من ملف JSON', onTap: () => _restore(context)),
       _SettingsItem(icon: Icons.schedule, title: 'إنشاء نسخة محلية الآن', subtitle: 'حفظ نسخة JSON على الجهاز', onTap: () async { try { await BackupService.instance.createLocalBackup(); if (context.mounted) showMessage(context, 'تم إنشاء النسخة المحلية'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
-      _SettingsItem(icon: Icons.folder_open_outlined, title: 'استعادة آخر نسخة محلية', subtitle: 'استرجاع أحدث نسخة JSON محفوظة', onTap: () async { final yes = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('استعادة نسخة محلية'), content: const Text('سيتم استبدال البيانات الحالية بأحدث نسخة محلية.'), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('متابعة'))])); if (yes != true) return; try { await BackupService.instance.restoreLatestLocalBackup(); if (context.mounted) showMessage(context, 'تمت الاستعادة'); } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
+      _SettingsItem(icon: Icons.folder_open_outlined, title: 'استعادة آخر نسخة محلية', subtitle: 'استرجاع أحدث نسخة JSON محفوظة', onTap: () async { final yes = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('استعادة نسخة محلية'), content: const Text('سيتم استبدال البيانات الحالية بأحدث نسخة محلية.'), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('متابعة'))])); if (yes != true) return; try { await BackupService.instance.restoreLatestLocalBackup(); if (context.mounted) { onDataRestored(); showMessage(context, 'تمت الاستعادة'); } } catch (e) { if (context.mounted) showMessage(context, userError(e)); } }),
     ]),
     const SizedBox(height: 12),
     _SettingsGroup(title: 'عن التطبيق', children: [
