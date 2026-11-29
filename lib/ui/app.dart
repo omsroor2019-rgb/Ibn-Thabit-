@@ -6,11 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../data/json_store.dart';
 import '../services/backup_service.dart';
 import '../services/security_service.dart';
+import '../services/pdf_report_service.dart';
 
 const Color brandGreen = Color(0xFF34765C);
 const Color brandGreenDark = Color(0xFF285B45);
@@ -1444,39 +1444,16 @@ class _ContactDetailPageState extends State<ContactDetailPage> {
     final current = party;
     if (current == null) return;
     try {
-      final customer = current['kind'] == 'customer';
-      final buffer = StringBuffer()
-        ..writeln('كشف حساب - بن ثابت')
-        ..writeln('الاسم: ${current['name']}')
-        ..writeln('رقم الحساب: ${current['account_no']}')
-        ..writeln('النوع: ${customer ? 'عميل' : 'مورد'}')
-        ..writeln('--------------------')
-        ..writeln('الرصيد بالريال السعودي: ${formatMoney(balances['SAR'] ?? 0, 'SAR')}')
-        ..writeln('الرصيد بالريال اليمني: ${formatMoney(balances['YER'] ?? 0, 'YER')}')
-        ..writeln('--------------------')
-        ..writeln('الحركات:');
-      for (final row in rows.take(250)) {
-        final type = switch (row['type']) {
-          'charge' => customer ? 'دين على العميل' : 'مستحق للمورد',
-          'payment' => customer ? 'دفعة مستلمة' : 'سداد للمورد',
-          _ => row['type'].toString(),
-        };
-        final date = DateTime.tryParse(row['occurred_at'] as String? ?? '')?.toLocal();
-        buffer.writeln(
-          '${date == null ? '' : DateFormat('yyyy-MM-dd').format(date)} | $type | ${formatMoney(row['amount_minor'] as int, row['currency'] as String)}',
-        );
-        final note = (row['note'] as String? ?? '').trim();
-        if (note.isNotEmpty) buffer.writeln('البيان: $note');
+      await PdfReportService.instance.sharePartyStatement(
+        party: current,
+        balances: balances,
+        transactions: rows,
+      );
+      if (mounted) showMessage(context, 'تم تجهيز كشف الحساب بصيغة PDF للمشاركة');
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'تعذر إنشاء PDF. تحقق من اتصال الإنترنت وحاول مرة أخرى.');
       }
-      if (rows.length > 250) buffer.writeln('تم عرض آخر 250 حركة فقط.');
-      buffer.writeln('--------------------');
-      buffer.writeln('رقم المحل: 772206813');
-      await SharePlus.instance.share(ShareParams(
-        title: 'كشف حساب ${current['name']} - بن ثابت',
-        text: buffer.toString(),
-      ));
-    } catch (error) {
-      if (mounted) showMessage(context, userError(error));
     }
   }
 
@@ -1501,7 +1478,7 @@ class _ContactDetailPageState extends State<ContactDetailPage> {
     final isArchived = party!['archived_at'] != null;
     return Scaffold(
       appBar: AppBar(title: Text(party!['name'] as String), actions: [
-        IconButton(tooltip: 'مشاركة كشف الحساب', onPressed: _shareStatement, icon: const Icon(Icons.share_outlined)),
+        IconButton(tooltip: 'مشاركة كشف الحساب PDF', onPressed: _shareStatement, icon: const Icon(Icons.picture_as_pdf_outlined)),
         PopupMenuButton<String>(
           onSelected: (value) {
             if (value == 'archive') _archive();
@@ -1767,6 +1744,7 @@ class _ReportsPageState extends State<ReportsPage> {
   String _currency = 'ALL';
   DateTime? _from;
   DateTime? _to;
+  bool _exportingPdf = false;
 
   @override
   void initState() { super.initState(); _load(); }
@@ -1783,6 +1761,38 @@ class _ReportsPageState extends State<ReportsPage> {
   Future<void> _reload() async {
     setState(_load);
     await _future;
+  }
+
+  Future<void> _sharePdfReport() async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final rows = await JsonStore.instance.getAllTransactions(
+        search: _search.text,
+        currency: _currency == 'ALL' ? null : _currency,
+        fromInclusive: _from,
+        toExclusive: _to?.add(const Duration(days: 1)),
+      );
+      if (!mounted) return;
+      if (rows.isEmpty) {
+        showMessage(context, 'لا توجد عمليات في النتائج الحالية لتصديرها');
+        return;
+      }
+      await PdfReportService.instance.shareTransactionsReport(
+        transactions: rows,
+        currency: _currency,
+        from: _from,
+        to: _to,
+        search: _search.text.trim(),
+      );
+      if (mounted) showMessage(context, 'تم تجهيز تقرير PDF للمشاركة');
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'تعذر إنشاء تقرير PDF. تحقق من اتصال الإنترنت وحاول مرة أخرى.');
+      }
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
   }
 
   Future<void> _edit(Map<String, Object?> row) async {
@@ -1842,7 +1852,18 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('التقارير وسجل العمليات')),
+    appBar: AppBar(
+      title: const Text('التقارير وسجل العمليات'),
+      actions: [
+        IconButton(
+          tooltip: 'تصدير النتائج PDF',
+          onPressed: _exportingPdf ? null : _sharePdfReport,
+          icon: _exportingPdf
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.picture_as_pdf_outlined),
+        ),
+      ],
+    ),
     body: Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -2010,7 +2031,7 @@ class SettingsPage extends StatelessWidget {
       _SettingsItem(icon: Icons.info_outline_rounded, title: 'حقوق التطبيق', subtitle: 'المهندس عبد العزيز عوض بن ثابت', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RightsPage()))),
     ]),
     const SizedBox(height: 18),
-    const Center(child: Text('بن ثابت • إصدار 1.0.5', style: TextStyle(color: Colors.grey, fontSize: 12))),
+    const Center(child: Text('بن ثابت • إصدار 1.0.6', style: TextStyle(color: Colors.grey, fontSize: 12))),
   ]));
 }
 
